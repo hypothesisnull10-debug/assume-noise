@@ -1,0 +1,147 @@
+# ============================================================
+#  Finam Grid Bot - конфигурация
+#  Инструмент: USDRUBF (вечный фьючерс USD/RUB, MOEX FORTS)
+# ============================================================
+
+api:
+  base_url: "https://api.finam.ru"
+  # Секрет берётся из переменной окружения FINAM_API_SECRET (в файл не класть!)
+  secret_env: "FINAM_API_SECRET"
+  account_id_env: "FINAM_ACCOUNT_ID"
+  source_app_id: "finam-grid-bot"
+  requests_per_minute: 180        # лимит API 200/мин, держим запас
+  jwt_refresh_sec: 600            # JWT живёт ~15 мин, обновляем каждые 10
+
+# grid  - сеточная (диагностика показала: USDRUBF не подходит)
+# trend - пробой канала по тренду (VR(24)=1.25 -> движение продолжается)
+strategy: "trend"
+
+instrument:
+  symbol: "USDRUBF@RTSX"          # проверяется через /v1/assets при старте
+  timeframe: "TIME_FRAME_H1"      # рабочий ТФ (для тренда H1, для сетки был M5)
+  trend_timeframe: "TIME_FRAME_D"   # старший ТФ для контекста
+  # Подтягивается из /v1/assets/{symbol}/params, можно переопределить вручную
+  price_step: 0.001               # шаг цены (для USDRUBF ~0.001 руб)
+  price_step_cost: 1.0            # стоимость шага цены, руб (лот 1000 USD)
+  lot_size: 1
+
+# ------------------------------------------------------------
+#  Режим работы
+# ------------------------------------------------------------
+mode:
+  # false = paper (сигналы считаются, заявки НЕ отправляются, всё пишется в лог)
+  # true  = live (реальные заявки). Дополнительно нужен запуск с флагом --live
+  live: false
+  verbose: true
+
+# ------------------------------------------------------------
+#  Индикаторы. Любой можно выключить через enabled: false
+# ------------------------------------------------------------
+indicators:
+  ema:
+    enabled: true
+    fast: 21
+    slow: 89
+    mode: "bias"        # bias = центр сетки к EMA fast; filter = торгуем только по тренду
+  rsi:
+    enabled: true
+    period: 14
+    oversold: 30      # ТОЛЬКО для strategy: grid. В trend не используется —
+    overbought: 70    # там порог задаёт trend.rsi_extreme
+  atr:
+    enabled: true
+    period: 14
+  bollinger:
+    enabled: true
+    period: 20
+    std: 2.0
+  macd:
+    enabled: true
+    fast: 12
+    slow: 26
+    signal: 9
+  adx:
+    enabled: true
+    period: 14
+    trend_threshold: 30   # ТОЛЬКО для grid (пауза набора). В trend порог — trend.adx_min
+
+# ------------------------------------------------------------
+#  Сетка. Значения стартовые; optimize.py их переподбирает
+#  и пишет результат в config.optimized.yaml
+# ------------------------------------------------------------
+grid:
+  mode: "atr"              # atr | fixed
+  step_atr_mult: 0.5       # шаг сетки = 0.5 * ATR
+  step_fixed: 0.05         # шаг в рублях цены (для mode: fixed)
+  levels_per_side: 5       # уровней вверх и вниз от центра
+  side: "both"             # both | long | short
+  base_qty: 1              # контрактов на уровень
+  qty_progression: "flat"  # flat | linear | martingale
+  qty_progression_k: 1.3
+  take_profit_atr_mult: 0.5
+  recenter_atr_mult: 2.0   # пересобрать сетку, если центр уехал на 2*ATR
+  min_step_points: 0.02    # минимальный шаг сетки в единицах цены (защита от нулевого ATR)
+  order_ttl_sec: 0
+
+# ------------------------------------------------------------
+#  Трендовая стратегия: пробой канала Дончиана + ATR-трейлинг
+# ------------------------------------------------------------
+trend:
+  channel_period: 48          # баров в канале (48 H1 ~ 3.5 торговых дня)
+  use_adx: true
+  adx_min: 20                 # ниже - пила, вход пропускаем (в сетке было наоборот)
+  use_macd: true              # гистограмма должна подтверждать сторону пробоя
+  use_ema_filter: true        # EMA fast/slow задаёт разрешённое направление
+  use_rsi_guard: true
+  rsi_extreme: 85             # не входить в уже вытянутое движение
+  initial_stop_atr: 2.0       # стартовый стоп от цены входа
+  gap_buffer_atr: 0.5         # запас на гэп ТОЛЬКО в расчёте размера позиции.
+                              # Стоп не двигается; размер считается по (stop+buffer)*ATR,
+                              # чтобы перепрыгнутый гэпом стоп не выносил больше риска
+  trail_atr: 3.0              # Chandelier-трейлинг от экстремума
+  risk_per_trade_rub: 2000    # риск на сделку; от него считается объём
+  allow_reverse: true         # переворот по встречному сигналу
+
+# ------------------------------------------------------------
+#  Риск-менеджмент. Жёсткие лимиты - бот останавливается сам.
+# ------------------------------------------------------------
+risk:
+  max_position_contracts: 20      # предохранитель; размер задаёт risk_per_trade_rub
+  max_daily_loss_rub: 5000        # дневной лимит убытка -> kill switch
+  max_drawdown_rub: 10000         # просадка от пика эквити -> kill switch
+  stop_loss_atr_mult: 3.0         # аварийный стоп по всей позиции
+  max_open_orders: 30
+  flatten_on_stop: true
+  sessions:                       # торговые часы MSK (FORTS основная + вечерняя)
+    - ["10:00", "18:45"]
+    - ["19:05", "23:50"]
+  maintenance: ["05:00", "06:15"] # техперерыв Trade API
+  no_new_orders_before_close_min: 10
+
+engine:
+  poll_interval_sec: 5
+  state_file: "state.json"
+  log_file: "bot.log"
+  log_level: "INFO"
+
+# ------------------------------------------------------------
+#  Оптимизатор (optimize.py)
+# ------------------------------------------------------------
+optimize:
+  history_days: 30
+  timeframe: "TIME_FRAME_M5"
+  train_ratio: 0.7                # walk-forward: 70% train / 30% test
+  commission_per_contract: 2.0    # руб за контракт в одну сторону
+  slippage_points: 0.002          # проскальзывание в единицах цены
+  search:                         # перебор для strategy: grid
+    step_atr_mult: [0.3, 0.4, 0.5, 0.7, 1.0]
+    levels_per_side: [3, 5, 8, 10]
+    take_profit_atr_mult: [0.3, 0.5, 0.8, 1.2]
+    qty_progression: ["flat", "linear"]
+  search_trend:                   # перебор для strategy: trend
+    channel_period: [24, 48, 96, 168]
+    adx_min: [15, 20, 25]
+    initial_stop_atr: [1.5, 2.0, 3.0]
+    trail_atr: [2.0, 3.0, 4.0]
+    gap_buffer_atr: [0.25, 0.5, 0.75]
+  objective: "calmar"             # calmar | profit_factor | net_pnl

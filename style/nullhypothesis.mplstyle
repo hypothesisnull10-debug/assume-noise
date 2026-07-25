@@ -1,0 +1,38 @@
+# Стиль графиков канала Null Hypothesis
+figure.facecolor      : 0D1117
+figure.edgecolor      : 0D1117
+figure.figsize        : 16, 9
+figure.dpi            : 120
+savefig.facecolor     : 0D1117
+savefig.dpi           : 160
+savefig.bbox          : tight
+
+axes.facecolor        : 0D1117
+axes.edgecolor        : 30363D
+axes.labelcolor       : 8B949E
+axes.titlecolor       : E6EDF3
+axes.titlesize        : 20
+axes.titleweight      : bold
+axes.labelsize        : 14
+axes.linewidth        : 1.2
+axes.grid             : True
+axes.spines.top       : False
+axes.spines.right     : False
+axes.prop_cycle       : cycler('color', ['3FB950', 'F85149', 'D29922', '58A6FF', 'BC8CFF', '8B949E'])
+
+grid.color            : 161B22
+grid.linewidth        : 1.0
+
+text.color            : E6EDF3
+xtick.color           : 8B949E
+ytick.color           : 8B949E
+xtick.labelsize       : 12
+ytick.labelsize       : 12
+
+legend.frameon        : False
+legend.fontsize       : 13
+legend.labelcolor     : E6EDF3
+
+lines.linewidth       : 2.0
+font.family           : monospace
+font.monospace        : JetBrains Mono, DejaVu Sans Mono, Menlo, Consolas

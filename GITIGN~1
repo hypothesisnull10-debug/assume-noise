@@ -1,0 +1,25 @@
+# Секреты и состояние — никогда не коммитить
+.env
+*.token
+state*.json
+config.optimized.yaml
+config.local.yaml
+bot.log
+*.log
+
+# Рыночные данные — качаются скриптом, в репозиторий не кладём
+*.csv
+!episodes/**/sample_*.csv
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# ОС и редакторы
+.DS_Store
+.vscode/
+.idea/
