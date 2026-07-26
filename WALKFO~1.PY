@@ -79,6 +79,22 @@ def score(pnl: float, dd: float, trades: int, min_trades: int) -> float:
     return pnl / dd if dd > 0 else pnl
 
 
+
+def pick_config(path: str) -> str:
+    """
+    config.optimized.yaml is produced by optimize.py and is git-ignored,
+    so a fresh clone will not have it. Fall back to config.yaml instead of
+    crashing, and say so.
+    """
+    import os
+    if os.path.exists(path):
+        return path
+    if os.path.exists("config.yaml"):
+        print(f"note: {path} not found, using config.yaml")
+        return "config.yaml"
+    raise SystemExit(f"Neither {path} nor config.yaml found. Run from the project folder.")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--csv", required=True)
@@ -89,7 +105,7 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=max(1, os.cpu_count() or 2))
     args = ap.parse_args()
 
-    cfg = yaml.safe_load(open(args.config, encoding="utf-8"))
+    cfg = yaml.safe_load(open(pick_config(args.config), encoding="utf-8"))
     df = pd.read_csv(args.csv, parse_dates=["time"]).set_index("time").sort_index()
     grid = combos(SEARCH)
 

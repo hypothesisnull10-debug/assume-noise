@@ -39,6 +39,22 @@ def run(df: pd.DataFrame, cfg: dict, override=None):
     return run_backtest(df, cfg, grid_override=override)
 
 
+
+def pick_config(path: str) -> str:
+    """
+    config.optimized.yaml is produced by optimize.py and is git-ignored,
+    so a fresh clone will not have it. Fall back to config.yaml instead of
+    crashing, and say so.
+    """
+    import os
+    if os.path.exists(path):
+        return path
+    if os.path.exists("config.yaml"):
+        print(f"note: {path} not found, using config.yaml")
+        return "config.yaml"
+    raise SystemExit(f"Neither {path} nor config.yaml found. Run from the project folder.")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="config.optimized.yaml")
@@ -46,7 +62,7 @@ def main() -> int:
     ap.add_argument("--split", type=float, default=0.7, help="граница train/test как в optimize")
     args = ap.parse_args()
 
-    cfg = yaml.safe_load(open(args.config, encoding="utf-8"))
+    cfg = yaml.safe_load(open(pick_config(args.config), encoding="utf-8"))
     df = pd.read_csv(args.csv, parse_dates=["time"]).set_index("time").sort_index()
     res = run(df, cfg)
     j = res.journal
