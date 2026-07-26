@@ -87,7 +87,7 @@ def cost_analysis(cfg: dict, price_step: float, atr_med: float, spread: Optional
     print(f"  value of 1.0 price move : {pt:,.0f} per contract")
     print(f"  round-trip commission   : {2 * comm:.1f} = {(2 * comm) / pt:.5f} in price")
     print(f"  spread {'(from order book)' if measured else '(ASSUMED, not measured!)'}"
-          f": {sp:.5f} цены")
+          f": {sp:.5f} in price")
     if not measured:
         print("    -> no order book with --csv. Re-measure during the session, otherwise this margin is fiction")
     print(f"  BREAK-EVEN              : take-profit at least {breakeven:.5f} = "
