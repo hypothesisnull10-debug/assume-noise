@@ -27,7 +27,7 @@ DEFAULT = ["USDRUBF", "CNYRUBF", "EURRUBF", "GLDRUBF"]
 
 
 def rub(x: float) -> str:
-    return f"{x:,.0f}".replace(",", " ")
+    return f"{x:,.0f}"
 
 
 def section(t: str) -> None:
@@ -39,7 +39,7 @@ def section(t: str) -> None:
 def load(ticker: str, years: float, cache: bool) -> pd.DataFrame:
     path = f"{ticker}_60.csv"
     if cache and os.path.exists(path):
-        print(f"  {ticker}: из кэша {path}")
+        print(f"  {ticker}: from cache {path}")
         return pd.read_csv(path, parse_dates=["time"]).set_index("time").sort_index()
     from fetch_moex import fetch
     from datetime import date, timedelta
@@ -57,7 +57,7 @@ def load(ticker: str, years: float, cache: bool) -> pd.DataFrame:
     df = pd.concat(frames)
     df = df[~df.index.duplicated(keep="last")].sort_index()
     df.to_csv(path, index_label="time")
-    print(f"  {ticker}: {len(df)} баров -> {path}")
+    print(f"  {ticker}: {len(df)} bars -> {path}")
     return df
 
 
@@ -82,11 +82,11 @@ def main() -> int:
     cfg_path = args.config if os.path.exists(args.config) else "config.yaml"
     cfg = yaml.safe_load(open(cfg_path, encoding="utf-8"))
     if cfg.get("strategy") != "trend":
-        print("scan.py рассчитан на strategy: trend")
+        print("scan.py expects strategy: trend")
         return 1
     from trend import run_trend_backtest
 
-    section("ЗАГРУЗКА ДАННЫХ")
+    section("LOADING DATA")
     data: Dict[str, pd.DataFrame] = {}
     for t in args.tickers:
         try:
@@ -94,23 +94,23 @@ def main() -> int:
             if len(df) > 500:
                 data[t] = df
             else:
-                print(f"  {t}: мало данных ({len(df)}), пропуск")
+                print(f"  {t}: not enough data ({len(df)}), skipped")
         except Exception as e:
-            print(f"  {t}: ошибка загрузки — {e}")
+            print(f"  {t}: download failed - {e}")
     if not data:
-        print("Нет данных.")
+        print("No data.")
         return 1
 
-    section("ПО ИНСТРУМЕНТАМ (те же параметры, тот же риск на сделку)")
-    print(f"  {'тикер':<10} {'VR(24)':>7} {'PnL':>12} {'PF':>6} {'просадка':>10} "
-          f"{'Calmar':>7} {'сделок':>7} {'win':>6}")
+    section("PER INSTRUMENT (same parameters, same risk per trade)")
+    print(f"  {'ticker':<10} {'VR(24)':>7} {'PnL':>12} {'PF':>6} {'drawdown':>10} "
+          f"{'Calmar':>7} {'trades':>7} {'win':>6}")
     print("  " + "-" * 74)
     results: Dict[str, object] = {}
     daily: Dict[str, pd.Series] = {}
     for t, df in data.items():
         r = run_trend_backtest(df, cfg)
         if r.journal is None or r.journal.empty:
-            print(f"  {t:<10} сделок нет")
+            print(f"  {t:<10} no trades")
             continue
         vr = variance_ratio(df["close"], 24)
         results[t] = r
@@ -122,26 +122,26 @@ def main() -> int:
               f"{r.win_rate * 100:>5.0f}%")
 
     if len(results) < 2:
-        print("\nДля портфельного эффекта нужно минимум два инструмента с сделками.")
+        print("\nA portfolio effect needs at least two instruments with trades.")
         return 0
 
-    section("КОРРЕЛЯЦИЯ ДНЕВНЫХ РЕЗУЛЬТАТОВ")
-    print("  Чем ниже, тем сильнее эффект диверсификации.")
-    print("  Выше 0.5 — рынки ходят вместе, портфель почти не помогает.\n")
+    section("CORRELATION OF DAILY RESULTS")
+    print("  The lower, the stronger the diversification effect.")
+    print("  Above 0.5 the markets move together and a portfolio barely helps.\n")
     mat = pd.DataFrame(daily).fillna(0.0)
     corr = mat.corr()
     print(corr.round(2).to_string())
     off = corr.values[np.triu_indices_from(corr.values, k=1)]
     mean_corr = float(np.nanmean(off))
-    print(f"\n  средняя парная корреляция: {mean_corr:.2f}", end="  ")
+    print(f"\n  mean pairwise correlation: {mean_corr:.2f}", end="  ")
     if mean_corr > 0.5:
-        print("<- высокая, диверсификации почти нет")
+        print("<- high, almost no diversification")
     elif mean_corr > 0.25:
-        print("<- умеренная")
+        print("<- moderate")
     else:
-        print("<- низкая, портфель имеет смысл")
+        print("<- low, a portfolio makes sense")
 
-    section("ПОРТФЕЛЬ ПРОТИВ ОДНОГО ИНСТРУМЕНТА")
+    section("PORTFOLIO VERSUS A SINGLE INSTRUMENT")
     port = mat.sum(axis=1).sort_index()
     eq = port.cumsum()
     port_dd = float((eq.cummax() - eq).max())
@@ -149,33 +149,33 @@ def main() -> int:
     sum_dd = sum(r.max_drawdown for r in results.values())
     best = max(results.items(), key=lambda kv: kv[1].calmar)
 
-    print(f"  сумма PnL по инструментам : {rub(port_pnl)} руб")
-    print(f"  просадка портфеля         : {rub(port_dd)} руб")
-    print(f"  сумма отдельных просадок  : {rub(sum_dd)} руб")
-    print(f"  экономия на диверсификации: {rub(sum_dd - port_dd)} руб "
+    print(f"  sum of PnL across markets : {rub(port_pnl)}")
+    print(f"  portfolio drawdown        : {rub(port_dd)}")
+    print(f"  sum of separate drawdowns : {rub(sum_dd)}")
+    print(f"  saved by diversification  : {rub(sum_dd - port_dd)} "
           f"({(1 - port_dd / sum_dd) * 100 if sum_dd else 0:.0f}%)")
     print()
-    print(f"  Calmar портфеля           : {port_pnl / port_dd if port_dd else 0:.2f}")
-    print(f"  Calmar лучшего одиночного : {best[1].calmar:.2f}  ({best[0]})")
+    print(f"  portfolio Calmar          : {port_pnl / port_dd if port_dd else 0:.2f}")
+    print(f"  best single-market Calmar : {best[1].calmar:.2f}  ({best[0]})")
     gain = (port_pnl / port_dd) / best[1].calmar if port_dd and best[1].calmar else 0
-    print(f"  выигрыш портфеля          : x{gain:.2f}")
-    print(f"\n  теоретический предел при нулевой корреляции: x{np.sqrt(len(results)):.2f}")
+    print(f"  portfolio gain            : x{gain:.2f}")
+    print(f"\n  theoretical limit at zero correlation: x{np.sqrt(len(results)):.2f}")
     if gain < 1.15:
-        print("  !! портфель почти не помогает — инструменты слишком похожи.")
-        print("     Нужны рынки другой природы: нефть, металлы, индекс, а не три валюты к рублю")
+        print("  !! the portfolio barely helps - the instruments are too similar.")
+        print("     You need markets of a different nature: oil, metals, an index - not three currencies")
 
-    section("СКОЛЬКО КАПИТАЛА НУЖНО")
+    section("HOW MUCH CAPITAL IS NEEDED")
     risk = float(cfg["trend"]["risk_per_trade_rub"])
     n = len(results)
-    print(f"  риск на сделку            : {rub(risk)} руб")
-    print(f"  инструментов              : {n}")
-    print(f"  худший случай одновременно: {rub(risk * n)} руб (все позиции против нас)")
-    print(f"  просадка портфеля по факту: {rub(port_dd)} руб")
-    print(f"\n  Чтобы просадка портфеля составляла не более X% депозита:")
+    print(f"  risk per trade            : {rub(risk)}")
+    print(f"  instruments               : {n}")
+    print(f"  worst case at once        : {rub(risk * n)} (every position against us)")
+    print(f"  observed portfolio DD     : {rub(port_dd)}")
+    print(f"\n  Capital needed so portfolio drawdown stays under X% of it:")
     for pct in (5, 10, 20):
-        print(f"    {pct:>2}% -> депозит от {rub(port_dd / pct * 100)} руб")
-    print("\n  Это по историческим данным. Реальную просадку планируй в 1.5-2 раза больше —")
-    print("  см. блок Монте-Карло в report.py.")
+        print(f"    {pct:>2}% -> capital from {rub(port_dd / pct * 100)}")
+    print("\n  Based on history. Plan for 1.5-2x more in reality -")
+    print("  see the Monte Carlo block in report.py.")
     return 0
 
 

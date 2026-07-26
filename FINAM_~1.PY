@@ -111,8 +111,8 @@ class FinamClient:
 
         if not self.secret:
             raise RuntimeError(
-                f"Не задана переменная окружения {api.get('secret_env', 'FINAM_API_SECRET')} "
-                "с API-секретом Finam"
+                f"Environment variable {api.get('secret_env', 'FINAM_API_SECRET')} is not set "
+                "with the Finam API secret"
             )
 
         self.limiter = RateLimiter(int(api.get("requests_per_minute", 180)))
@@ -137,9 +137,9 @@ class FinamClient:
             data = r.json()
             token = data.get("token") or data.get("jwt") or data.get("access_token")
             if not token:
-                raise FinamAPIError(200, f"нет токена в ответе: {data}", "/v1/sessions")
+                raise FinamAPIError(200, f"no token in response: {data}", "/v1/sessions")
             self._jwt, self._jwt_ts = token, time.monotonic()
-            log.info("JWT получен/обновлён")
+            log.info("JWT obtained / refreshed")
             return self._jwt
 
     def _request(self, method: str, path: str, *, params=None, json=None, retries: int = 3) -> dict:
@@ -191,10 +191,10 @@ class FinamClient:
         details = self.session_details()
         accounts = details.get("account_ids") or details.get("accounts") or []
         if not accounts:
-            raise RuntimeError("В токене нет доступных счетов")
+            raise RuntimeError("No accounts available in the token")
         first = accounts[0]
         self.account_id = first if isinstance(first, str) else first.get("account_id")
-        log.info("Счёт определён автоматически: %s", self.account_id)
+        log.info("Account resolved automatically: %s", self.account_id)
         return self.account_id
 
     def get_account(self) -> dict:
@@ -276,7 +276,7 @@ class FinamClient:
             try:
                 chunks.append(self.bars(symbol, timeframe, cur, nxt))
             except FinamAPIError as e:
-                log.warning("Кусок истории %s..%s не получен: %s", cur, nxt, e)
+                log.warning("History chunk %s..%s failed: %s", cur, nxt, e)
             cur = nxt
         if not chunks:
             return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])

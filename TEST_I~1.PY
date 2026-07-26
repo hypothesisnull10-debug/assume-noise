@@ -303,5 +303,5 @@ if __name__ == "__main__":
             except Exception as e:
                 failed += 1
                 print(f"  ERR  {name}: {type(e).__name__}: {e}")
-    print("\nпровалено:", failed)
+    print("\nfailed:", failed)
     raise SystemExit(1 if failed else 0)

@@ -82,23 +82,23 @@ def cost_analysis(cfg: dict, price_step: float, atr_med: float, spread: Optional
     breakeven = (2 * comm) / pt + sp                 # в единицах цены
     print()
     print("=" * 72)
-    print("ИЗДЕРЖКИ: какой тейк вообще окупается")
+    print("COSTS: the smallest take-profit that pays for itself")
     print("=" * 72)
-    print(f"  цена 1.0 движения : {pt:,.0f} руб на контракт".replace(",", " "))
-    print(f"  комиссия туда-обратно: {2 * comm:.1f} руб = {(2 * comm) / pt:.5f} цены")
-    print(f"  спред {'(из стакана)' if measured else '(ПРЕДПОЛОЖЕН, не измерен!)'}"
+    print(f"  value of 1.0 price move : {pt:,.0f} per contract")
+    print(f"  round-trip commission   : {2 * comm:.1f} = {(2 * comm) / pt:.5f} in price")
+    print(f"  spread {'(from order book)' if measured else '(ASSUMED, not measured!)'}"
           f": {sp:.5f} цены")
     if not measured:
-        print("    -> при --csv стакана нет. Перемерь в сессии, иначе запас к издержкам фиктивный")
-    print(f"  ТОЧКА БЕЗУБЫТКА   : тейк минимум {breakeven:.5f} = "
+        print("    -> no order book with --csv. Re-measure during the session, otherwise this margin is fiction")
+    print(f"  BREAK-EVEN              : take-profit at least {breakeven:.5f} = "
           f"{breakeven / atr_med:.2f} ATR")
     tp_cfg = float(cfg["grid"]["take_profit_atr_mult"])
-    print(f"  в конфиге         : take_profit_atr_mult = {tp_cfg}")
+    print(f"  in config               : take_profit_atr_mult = {tp_cfg}")
     if tp_cfg < breakeven / atr_med * 1.5:
-        print(f"  !! тейк не окупает издержки с запасом. Нужно минимум "
+        print(f"  !! take-profit does not clear costs with margin. Needs at least "
               f"{breakeven / atr_med * 2:.1f} ATR, иначе комиссия съест стратегию")
     else:
-        print(f"  запас к издержкам : x{tp_cfg / (breakeven / atr_med):.1f}")
+        print(f"  margin over costs       : x{tp_cfg / (breakeven / atr_med):.1f}")
 
 
 def main() -> int:
@@ -121,36 +121,36 @@ def main() -> int:
     if args.synthetic:
         from backtest import synthetic_bars
         df = synthetic_bars(6000, 80.0)
-        print("ДАННЫЕ: синтетика (проверка кода)")
+        print("DATA: synthetic (code check only)")
     elif args.csv:
         df = pd.read_csv(args.csv, parse_dates=["time"]).set_index("time").sort_index()
-        print(f"ДАННЫЕ: {args.csv}")
+        print(f"DATA: {args.csv}")
     else:
         from finam_api import FinamAPIError, FinamClient
         client = FinamClient(cfg)
         print("=" * 72)
-        print("ПОДКЛЮЧЕНИЕ")
+        print("CONNECTION")
         print("=" * 72)
-        print(f"  счёт             : {client.resolve_account_id()}")
+        print(f"  account          : {client.resolve_account_id()}")
         try:
             asset = client.get_asset(symbol)
-            print(f"  инструмент       : {symbol} — {asset.get('name', '?')}")
+            print(f"  instrument       : {symbol} - {asset.get('name', '?')}")
         except FinamAPIError as e:
-            print(f"  ОШИБКА: {symbol} не найден: {e}")
-            print("  Посмотри точный символ: GET /v1/assets (формат ticker@mic)")
+            print(f"  ERROR: {symbol} not found: {e}")
+            print("  Look up the exact symbol: GET /v1/assets (format ticker@mic)")
             return 1
         try:
             p = client.asset_params(symbol)
             step = p.get("price_step") or p.get("min_step")
             if step:
                 price_step = float(step["value"] if isinstance(step, dict) else step)
-            print(f"  шаг цены (API)   : {price_step}")
-            print(f"  в конфиге        : {cfg['instrument']['price_step']}"
-                  f"{'  <-- ИСПРАВЬ' if abs(price_step - float(cfg['instrument']['price_step'])) > 1e-12 else '  ok'}")
+            print(f"  price step (API) : {price_step}")
+            print(f"  in config        : {cfg['instrument']['price_step']}"
+                  f"{'  <-- FIX THIS' if abs(price_step - float(cfg['instrument']['price_step'])) > 1e-12 else '  ok'}")
             if not p.get("tradeable", True):
-                print("  ВНИМАНИЕ: инструмент недоступен для торговли на этом счёте")
+                print("  WARNING: instrument not tradeable on this account")
         except FinamAPIError as e:
-            print(f"  параметры не получены: {e}")
+            print(f"  params not available: {e}")
         try:
             ob = client.orderbook(symbol)
             rows = ob.get("orderbook", ob).get("rows", [])
@@ -159,7 +159,7 @@ def main() -> int:
             if bids and asks:
                 spread = min(asks) - max(bids)
                 spread_est = spread
-                print(f"  спред в стакане  : {spread:.4f} ({spread / price_step:.0f} шагов цены)")
+                print(f"  spread in book   : {spread:.4f} ({spread / price_step:.0f} price steps)")
         except Exception:
             pass
         eq = None
@@ -167,11 +167,11 @@ def main() -> int:
             eq = client.equity()
         except FinamAPIError:
             pass
-        print(f"  эквити           : {eq if eq else 'н/д'}")
+        print(f"  equity           : {eq if eq else 'n/a'}")
         print()
         df = client.history(symbol, tf, days)
         if df.empty:
-            print("История пуста — проверь права токена на маркет-дату")
+            print("No history returned - check that your token has market data access")
             return 1
 
     data = ind.compute_all(df, cfg["indicators"])
@@ -185,83 +185,83 @@ def main() -> int:
     detected = (f"M{int(bar_sec // 60)}" if bar_sec < 3600
                 else f"H{int(bar_sec // 3600)}" if bar_sec < 86400 else "D")
     if args.csv or args.synthetic:
-        tf = f"{detected} (определён по данным)"
+        tf = f"{detected} (detected from data)"
     print()
 
     print("=" * 72)
-    print(f"ХАРАКТЕР РЫНКА — {symbol}, {tf}")
+    print(f"MARKET CHARACTER - {symbol}, {tf}")
     print("=" * 72)
-    print(f"  баров            : {len(df)}  ({df.index[0]:%Y-%m-%d} .. {df.index[-1]:%Y-%m-%d})")
-    print(f"  баров в дне      : ~{bars_per_day} (по медианному шагу {bar_sec / 60:.0f} мин)")
+    print(f"  bars             : {len(df)}  ({df.index[0]:%Y-%m-%d} .. {df.index[-1]:%Y-%m-%d})")
+    print(f"  bars per day     : ~{bars_per_day} (median spacing {bar_sec / 60:.0f} min)")
     px = float(df["close"].iloc[-1])
-    print(f"  последняя цена   : {px:.4f}")
+    print(f"  last price       : {px:.4f}")
 
     atr_s = data["atr"].dropna()
     atr_med = float(atr_s.median())
-    print(f"  ATR(14) медиана  : {atr_med:.4f}  ({atr_med / px * 100:.3f}% от цены)")
-    print(f"  ATR мин/макс     : {atr_s.min():.4f} / {atr_s.max():.4f}")
+    print(f"  ATR(14) median   : {atr_med:.4f}  ({atr_med / px * 100:.3f}% of price)")
+    print(f"  ATR min/max      : {atr_s.min():.4f} / {atr_s.max():.4f}")
 
     daily = df["close"].resample("1D").agg(["max", "min"]).dropna()
     dr = (daily["max"] - daily["min"])
-    print(f"  дневной диапазон : медиана {dr.median():.4f}, макс {dr.max():.4f}")
+    print(f"  daily range      : median {dr.median():.4f}, max {dr.max():.4f}")
 
     # --- шаг сетки, который получится ---
     step_mult = float(cfg["grid"]["step_atr_mult"])
     step = max(step_mult * atr_med, float(cfg["grid"]["min_step_points"]))
     levels = int(cfg["grid"]["levels_per_side"])
     print()
-    print(f"  шаг сетки выйдет : {step:.4f}  ({step / price_step:.0f} шагов цены)")
-    print(f"  охват {levels} уровней : {step * levels:.4f} "
-          f"({step * levels / atr_med:.1f} ATR, {step * levels / dr.median() * 100:.0f}% дневного диапазона)")
+    print(f"  grid step will be: {step:.4f}  ({step / price_step:.0f} price steps)")
+    print(f"  {levels} levels cover  : {step * levels:.4f} "
+          f"({step * levels / atr_med:.1f} ATR, {step * levels / dr.median() * 100:.0f}% of daily range)")
     if step < 3 * price_step:
-        print("  !! шаг сетки почти равен шагу цены — комиссия съест всё")
+        print("  !! grid step is barely above the tick size - commission will eat everything")
     if step * levels < dr.median() * 0.5:
-        print("  !! сетка уже половины дневного диапазона — цена будет её постоянно пробивать")
+        print("  !! grid is narrower than half the daily range - price will break out constantly")
 
     # --- ADX: не встанет ли бот навсегда в паузу ---
     print()
     print("=" * 72)
-    print("ФИЛЬТРЫ БОТА НА ЭТИХ ДАННЫХ")
+    print("BOT FILTERS ON THIS DATA")
     print("=" * 72)
     if "adx" in data:
         a = data["adx"].dropna()
         thr = float(cfg["indicators"]["adx"]["trend_threshold"])
         share = float((a > thr).mean())
-        print(f"  ADX медиана      : {a.median():.1f}")
-        print(f"  ADX > {thr:.0f}          : {share * 100:.1f}% времени -> сетка на паузе")
+        print(f"  ADX median       : {a.median():.1f}")
+        print(f"  ADX > {thr:.0f}          : {share * 100:.1f}% of the time -> grid paused")
         if share > 0.5:
-            print("  !! бот будет стоять больше половины времени. Подними порог до "
+            print("  !! bot would sit idle more than half the time. Raise the threshold to "
                   f"{a.quantile(0.75):.0f} или откажись от сетки здесь")
         elif share < 0.05:
-            print("  !! фильтр почти никогда не срабатывает — защиты от тренда фактически нет. "
-                  f"Опусти порог до ~{a.quantile(0.85):.0f}")
+            print("  !! filter almost never fires - there is effectively no trend protection. "
+                  f"Lower the threshold to ~{a.quantile(0.85):.0f}")
         else:
-            print("  порог выглядит разумно")
+            print("  threshold looks reasonable")
 
     if "rsi" in data:
         r = data["rsi"].dropna()
         ob = float(cfg["indicators"]["rsi"]["overbought"])
         os_ = float(cfg["indicators"]["rsi"]["oversold"])
-        print(f"  RSI > {ob:.0f}          : {(r > ob).mean() * 100:.1f}% времени (лонги off)")
-        print(f"  RSI < {os_:.0f}          : {(r < os_).mean() * 100:.1f}% времени (шорты off)")
+        print(f"  RSI > {ob:.0f}          : {(r > ob).mean() * 100:.1f}% of the time (longs off)")
+        print(f"  RSI < {os_:.0f}          : {(r < os_).mean() * 100:.1f}% of the time (shorts off)")
 
     if "bb_upper" in data:
         d = data.dropna(subset=["bb_upper", "bb_lower"])
         out = ((d["close"] > d["bb_upper"]) | (d["close"] < d["bb_lower"])).mean()
-        print(f"  цена вне BB      : {out * 100:.1f}% времени")
+        print(f"  price outside BB : {out * 100:.1f}% of the time")
 
     # --- пригодность для сетки ---
     print()
     print("=" * 72)
-    print("ПРИГОДНОСТЬ ДЛЯ СЕТКИ")
+    print("IS A GRID VIABLE HERE")
     print("=" * 72)
-    print("  Variance Ratio по горизонтам (VR<0.9 - сетке хорошо, >1.1 - опасно):")
+    print("  Variance ratio by horizon (VR<0.9 favours a grid, >1.1 is dangerous):")
     best_q, best_vr = None, 1.0
     for q in (2, 3, 4, 6, 8, 12, 24, 48, 96):
         v = variance_ratio(df["close"], q=q)
         if not np.isfinite(v):
             continue
-        mark = "  <- возврат к среднему" if v < 0.9 else ("  <- трендовость" if v > 1.1 else "")
+        mark = "  <- mean reverting" if v < 0.9 else ("  <- trending" if v > 1.1 else "")
         bar = "#" * int(min(v, 2.0) * 25)
         print(f"    q={q:>3}  VR={v:5.3f}  {bar}{mark}")
         if v < best_vr:
@@ -269,28 +269,28 @@ def main() -> int:
     vr = variance_ratio(df["close"], q=12)
 
     hl = half_life(df["close"])
-    print(f"  период полураспада: {hl:.1f} баров"
-          if np.isfinite(hl) else "  период полураспада: нет возврата к среднему")
+    print(f"  half-life        : {hl:.1f} bars"
+          if np.isfinite(hl) else "  half-life        : no mean reversion")
     if np.isfinite(hl) and hl > 0:
-        print(f"    -> естественный горизонт удержания уровня ~{hl:.0f} баров")
+        print(f"    -> natural holding horizon for a level is ~{hl:.0f} bars")
 
     if best_q and best_vr < 0.9:
-        print(f"  ЛУЧШИЙ ГОРИЗОНТ  : q={best_q} (VR={best_vr:.3f}) — "
-              f"стоит попробовать таймфрейм примерно в {best_q} раз крупнее")
+        print(f"  BEST HORIZON     : q={best_q} (VR={best_vr:.3f}) - "
+              f"try a timeframe about {best_q}x larger")
     else:
-        print("  Ни на одном горизонте возврата к среднему нет — "
-              "источника прибыли у сетки на этих данных не существует")
+        print("  No mean reversion at any horizon - "
+              "a grid has no source of profit in this data")
 
     mae = max_adverse_run(df, data["atr"], window=bars_per_day)
-    print(f"  ход без отката (99-й перцентиль, окно {bars_per_day} баров = 1 день): {mae:.1f} ATR")
+    print(f"  run without pullback (99th pct, window {bars_per_day} bars = 1 day): {mae:.1f} ATR")
     covered = step * levels / atr_med
-    print(f"  сетка держит      : {covered:.1f} ATR")
+    print(f"  grid covers      : {covered:.1f} ATR")
     if np.isfinite(mae) and mae > covered:
-        print(f"  !! рынок регулярно проходит {mae:.1f} ATR — сетку пробьёт насквозь.")
-        print(f"     Нужно ~{int(np.ceil(mae / (step / atr_med)))} уровней "
-              f"или шаг {mae / levels:.2f} ATR вместо {step_mult}")
+        print(f"  !! market regularly travels {mae:.1f} ATR - it will run straight through the grid.")
+        print(f"     You would need ~{int(np.ceil(mae / (step / atr_med)))} levels "
+              f"or a step of {mae / levels:.2f} ATR instead of {step_mult}")
     else:
-        print("  покрытие достаточное")
+        print("  coverage is sufficient")
 
     # --- сколько стоит пробой ---
     step_cost = float(cfg["instrument"]["price_step_cost"])
@@ -298,21 +298,21 @@ def main() -> int:
     qty = int(cfg["grid"]["base_qty"])
     worst = sum(step * i for i in range(1, levels + 1)) * pt * qty
     def rub(x: float) -> str:
-        return f"{x:,.0f}".replace(",", " ") + " руб"
+        return f"{x:,.0f}"
 
     print()
-    print(f"  убыток, если пробьёт всю сетку насквозь (base_qty={qty}): ~{rub(worst)}")
-    print(f"  лимит дневного убытка в конфиге: {rub(float(cfg['risk']['max_daily_loss_rub']))}")
+    print(f"  loss if price runs through the whole grid (base_qty={qty}): ~{rub(worst)}")
+    print(f"  daily loss limit in config: {rub(float(cfg['risk']['max_daily_loss_rub']))}")
     if worst > float(cfg["risk"]["max_daily_loss_rub"]):
-        print("  !! один пробой сетки превышает дневной лимит — kill switch сработает "
-              "раньше, чем сетка отработает. Уменьши уровни/объём или подними лимит осознанно")
+        print("  !! one grid breakout exceeds the daily limit - the kill switch fires "
+              "before the grid can work. Cut levels/size, or raise the limit deliberately")
 
     cost_analysis(cfg, price_step, atr_med, spread_est)
 
     print()
-    print("Итог: если VR > 1.1, или ADX-фильтр держит паузу больше половины времени,")
-    print("или ход без отката больше покрытия сетки — в live не идти.")
-    print("Дальше: python optimize.py, и смотреть out-of-sample.")
+    print("Verdict: if VR > 1.1, or the ADX filter pauses the bot more than half the time,")
+    print("or the market runs further than the grid covers - do not go live.")
+    print("Next: python optimize.py, and look at the out-of-sample column.")
     return 0
 
 

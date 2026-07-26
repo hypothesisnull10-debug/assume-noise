@@ -27,7 +27,7 @@ ISS = "https://iss.moex.com/iss"
 # Вечные фьючерсы и квартальники живут на рынке forts движка futures
 URL = ISS + "/engines/futures/markets/forts/securities/{sec}/candles.json"
 
-VALID = {1: "минутки", 10: "10 минут", 60: "час", 24: "день", 7: "неделя", 31: "месяц"}
+VALID = {1: "1 min", 10: "10 min", 60: "1 hour", 24: "1 day", 7: "1 week", 31: "1 month"}
 
 
 def fetch(sec: str, interval: int, start_date: date, end_date: date) -> pd.DataFrame:
@@ -41,8 +41,8 @@ def fetch(sec: str, interval: int, start_date: date, end_date: date) -> pd.DataF
             timeout=30,
         )
         if r.status_code == 404:
-            raise SystemExit(f"Инструмент {sec} на forts не найден. "
-                             f"Проверь тикер: https://iss.moex.com/iss/securities.json?q={sec}")
+            raise SystemExit(f"Instrument {sec} not found on forts. "
+                             f"Check the ticker: https://iss.moex.com/iss/securities.json?q={sec}")
         r.raise_for_status()
         block = r.json().get("candles", {})
         cols, data = block.get("columns", []), block.get("data", [])
@@ -52,7 +52,7 @@ def fetch(sec: str, interval: int, start_date: date, end_date: date) -> pd.DataF
         start += len(data)
         page += 1
         if page % 10 == 0:
-            print(f"  ...{start} свечей", flush=True)
+            print(f"  ...{start} bars", flush=True)
         if len(data) < 500:
             break
         time.sleep(0.15)          # вежливость к ISS
@@ -70,14 +70,14 @@ def main() -> int:
     ap.add_argument("--interval", type=int, default=60, choices=sorted(VALID))
     ap.add_argument("--years", type=float)
     ap.add_argument("--months", type=float)
-    ap.add_argument("--resample", help="например 5min — пересобрать из более мелкого интервала")
+    ap.add_argument("--resample", help="e.g. 5min - resample from a smaller interval")
     ap.add_argument("--out")
     args = ap.parse_args()
 
     days = int((args.years or 0) * 365 + (args.months or 0) * 30) or 365
     end = date.today()
     start = end - timedelta(days=days)
-    print(f"MOEX ISS: {args.ticker}, интервал {VALID[args.interval]}, "
+    print(f"MOEX ISS: {args.ticker}, interval {VALID[args.interval]}, "
           f"{start} .. {end}")
 
     # ISS отдаёт минутки кусками — тянем по кварталам, иначе обрежет
@@ -89,7 +89,7 @@ def main() -> int:
             frames.append(part)
         cur = nxt
     if not frames:
-        print("Данных нет. Возможно, инструмент молодой или тикер другой.")
+        print("No data. The instrument may be new, or the ticker is different.")
         return 1
 
     df = pd.concat(frames)
@@ -99,14 +99,14 @@ def main() -> int:
         df = df.resample(args.resample).agg(
             {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
         ).dropna(subset=["close"])
-        print(f"Ресемпл в {args.resample}")
+        print(f"Resampled to {args.resample}")
 
     name = args.out or f"{args.ticker}_{args.resample or args.interval}.csv"
     df.to_csv(name, index_label="time")
-    print(f"\nСохранено: {name}")
-    print(f"  свечей : {len(df)}")
-    print(f"  период : {df.index[0]} .. {df.index[-1]}")
-    print(f"\nДальше: python diagnose.py --csv {name}")
+    print(f"\nSaved: {name}")
+    print(f"  bars   : {len(df)}")
+    print(f"  period : {df.index[0]} .. {df.index[-1]}")
+    print(f"\nNext: python diagnose.py --csv {name}")
     return 0
 
 

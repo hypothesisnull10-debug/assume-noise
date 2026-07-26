@@ -133,7 +133,7 @@ def needs_recenter(plan: Optional[GridPlan], price: float, atr: float, grid_cfg:
 #  Риск-менеджмент
 # --------------------------------------------------------------------------
 class RiskBreach(Exception):
-    """Сработал жёсткий лимит - торговлю нужно остановить."""
+    """A hard limit was breached - trading must stop."""
 
 
 @dataclass
@@ -193,16 +193,16 @@ class RiskManager:
         drawdown = (self.state.peak_equity or equity) - equity
 
         if daily_loss > float(self.cfg.get("max_daily_loss_rub", 1e12)):
-            self.halt(f"дневной убыток {daily_loss:.0f} руб превысил лимит "
+            self.halt(f"daily loss {daily_loss:.0f} exceeded the limit "
                       f"{self.cfg['max_daily_loss_rub']}")
         if drawdown > float(self.cfg.get("max_drawdown_rub", 1e12)):
-            self.halt(f"просадка от пика {drawdown:.0f} руб превысила лимит "
+            self.halt(f"drawdown from peak {drawdown:.0f} exceeded the limit "
                       f"{self.cfg['max_drawdown_rub']}")
 
     def check_position(self, net_position: float) -> None:
         cap = float(self.cfg.get("max_position_contracts", 10))
         if abs(net_position) > cap:
-            self.halt(f"позиция {net_position:+.0f} превысила лимит {cap:.0f} контрактов")
+            self.halt(f"position {net_position:+.0f} exceeded the limit of {cap:.0f} contracts")
 
     def can_add(self, net_position: float, add_qty: int, side: str) -> bool:
         cap = float(self.cfg.get("max_position_contracts", 10))

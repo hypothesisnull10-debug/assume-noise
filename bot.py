@@ -70,7 +70,7 @@ class OrderRouter:
             log.info("LIMIT %s %d @ %.2f (%s) -> order_id=%s", api_side, qty, price, tag, oid)
             return oid
         except FinamAPIError as e:
-            log.error("Не удалось выставить %s %d @ %.2f: %s", api_side, qty, price, e)
+            log.error("Failed to place %s %d @ %.2f: %s", api_side, qty, price, e)
             return None
 
     def place_market(self, side: str, qty: int, tag: str) -> Optional[str]:
@@ -90,7 +90,7 @@ class OrderRouter:
             )
             return resp.get("order_id")
         except FinamAPIError as e:
-            log.error("MARKET %s %d не прошла: %s", api_side, qty, e)
+            log.error("MARKET %s %d rejected: %s", api_side, qty, e)
             return None
 
     def place_stop(self, side: str, qty: int, stop_price: float, tag: str) -> Optional[str]:
@@ -112,7 +112,7 @@ class OrderRouter:
             log.info("STOP %s %d @ %.4f -> %s", api_side, qty, stop_price, oid)
             return oid
         except FinamAPIError as e:
-            log.error("СТОП НЕ ВЫСТАВЛЕН (%s %d @ %.4f): %s — позиция без защиты!",
+            log.error("STOP NOT PLACED (%s %d @ %.4f): %s - position is unprotected!",
                       api_side, qty, stop_price, e)
             return None
 
@@ -124,7 +124,7 @@ class OrderRouter:
             self.client.cancel_order(order_id)
             log.info("cancel %s", order_id)
         except FinamAPIError as e:
-            log.warning("Отмена %s не удалась: %s", order_id, e)
+            log.warning("Cancel %s failed: %s", order_id, e)
 
 
 # --------------------------------------------------------------------------
@@ -148,44 +148,44 @@ class GridBot:
     # ---------- подготовка ----------
     def preflight(self) -> None:
         acc_id = self.client.resolve_account_id()
-        log.info("Счёт: %s", acc_id)
+        log.info("Account: %s", acc_id)
 
         try:
             asset = self.client.get_asset(self.symbol)
-            log.info("Инструмент: %s (%s)", asset.get("name", self.symbol), self.symbol)
+            log.info("Instrument: %s (%s)", asset.get("name", self.symbol), self.symbol)
         except FinamAPIError as e:
             raise SystemExit(
-                f"Инструмент {self.symbol} недоступен: {e}\n"
-                "Проверь символ в формате ticker@mic (напр. USDRUBF@RTSX) через GET /v1/assets"
+                f"Instrument {self.symbol} unavailable: {e}\n"
+                "Check the symbol in ticker@mic form (e.g. USDRUBF@RTSX) via GET /v1/assets"
             )
 
         try:
             p = self.client.asset_params(self.symbol)
             if not p.get("tradeable", True):
-                log.warning("Инструмент помечен как недоступный для торговли на этом счёте")
+                log.warning("Instrument is marked as not tradeable on this account")
             step = p.get("price_step") or p.get("min_step")
             if step:
                 val = float(step["value"] if isinstance(step, dict) else step)
                 if val > 0:
                     self.price_step = val
-                    log.info("Шаг цены из API: %s", val)
+                    log.info("Price step from API: %s", val)
         except FinamAPIError as e:
-            log.warning("Параметры инструмента не получены (%s), беру значения из конфига", e)
+            log.warning("Instrument params unavailable (%s), using config values", e)
 
         eq = None
         try:
             eq = self.client.equity()
         except FinamAPIError:
             pass
-        log.info("Эквити: %s", f"{eq:.2f}" if eq else "н/д")
+        log.info("Equity: %s", f"{eq:.2f}" if eq else "n/a")
         self.risk.update_equity(eq)
 
         pos = self.client.net_position(self.symbol)
         if pos:
-            log.warning("На старте уже есть позиция %+.0f контрактов — учитываю её в лимитах", pos)
+            log.warning("Existing position of %+.0f contracts at startup - counted against limits", pos)
 
-        mode = "LIVE (реальные заявки)" if self.live else "PAPER (заявки не отправляются)"
-        log.info("Режим: %s", mode)
+        mode = "LIVE (real orders)" if self.live else "PAPER (no orders sent)"
+        log.info("Mode: %s", mode)
 
     # ---------- данные ----------
     def fetch_frames(self):
@@ -204,7 +204,7 @@ class GridBot:
                 if len(tdf) > 30:
                     trend = ind.compute_all(tdf, self.cfg["indicators"])
             except FinamAPIError as e:
-                log.debug("Старший ТФ не загружен: %s", e)
+                log.debug("Higher timeframe not loaded: %s", e)
         return work, trend
 
     # ---------- работа с заявками ----------
@@ -218,7 +218,7 @@ class GridBot:
         placed = 0
         for lvl in plan.levels:
             if len(self.active) + len(self.tp_orders) >= max_orders:
-                log.warning("Достигнут лимит открытых заявок (%d)", max_orders)
+                log.warning("Reached the open order limit (%d)", max_orders)
                 break
             if not self.risk.can_add(net_pos, lvl.qty, lvl.side):
                 continue
@@ -227,7 +227,7 @@ class GridBot:
                 lvl.entry_order_id = oid
                 self.active[oid] = lvl
                 placed += 1
-        log.info("Сетка выставлена: %d заявок\n%s", placed, plan.describe())
+        log.info("Grid placed: %d orders\n%s", placed, plan.describe())
 
     def reconcile(self) -> None:
         """Смотрим, какие наши заявки исполнились, и вешаем на них TP."""
@@ -236,7 +236,7 @@ class GridBot:
         try:
             open_orders = {o.get("order_id") for o in self.client.get_orders()}
         except FinamAPIError as e:
-            log.warning("Не удалось получить список заявок: %s", e)
+            log.warning("Could not fetch the order list: %s", e)
             return
 
         for oid in list(self.active.keys()):
@@ -249,7 +249,7 @@ class GridBot:
                 continue
             status = (info.get("status") or "").upper()
             if "FILL" not in status and "EXECUT" not in status:
-                log.info("Заявка %s ушла со статусом %s — TP не ставим", oid, status)
+                log.info("Order %s closed with status %s - no take-profit placed", oid, status)
                 continue
             lvl.filled = True
             tp_side = "sell" if lvl.side == "buy" else "buy"
@@ -257,27 +257,27 @@ class GridBot:
             if tp_id:
                 lvl.tp_order_id = tp_id
                 self.tp_orders[tp_id] = lvl
-            log.info("Уровень %s исполнен @ %.2f, TP @ %.2f", lvl.client_id, lvl.price, lvl.tp_price)
+            log.info("Level %s filled @ %.2f, TP @ %.2f", lvl.client_id, lvl.price, lvl.tp_price)
 
         for oid in list(self.tp_orders.keys()):
             if oid not in open_orders:
                 lvl = self.tp_orders.pop(oid)
-                log.info("TP %s закрыт (уровень %s)", oid, lvl.client_id)
+                log.info("TP %s closed (level %s)", oid, lvl.client_id)
 
     def flatten(self) -> None:
         pos = 0.0
         try:
             pos = self.client.net_position(self.symbol)
         except FinamAPIError as e:
-            log.error("Позицию не получить: %s", e)
+            log.error("Could not read position: %s", e)
         if not pos:
             return
         side = "sell" if pos > 0 else "buy"
-        log.warning("Закрываю позицию %+.0f рыночной заявкой", pos)
+        log.warning("Closing position %+.0f with a market order", pos)
         self.router.place_market(side, int(abs(pos)), "flatten")
 
     def shutdown(self, reason: str = "") -> None:
-        log.warning("Остановка: %s", reason or "по команде")
+        log.warning("Shutting down: %s", reason or "on request")
         for oid in list(self.active) + list(self.tp_orders):
             self.router.cancel(oid)
         self.active.clear()
@@ -305,7 +305,7 @@ class GridBot:
                     indent=2,
                 )
         except OSError as e:
-            log.warning("Состояние не сохранено: %s", e)
+            log.warning("State not saved: %s", e)
 
     # ---------- главный цикл ----------
     def run(self) -> int:
@@ -316,7 +316,7 @@ class GridBot:
         while self.running:
             try:
                 if not self.risk.market_open():
-                    log.debug("Вне торговой сессии, жду")
+                    log.debug("Outside trading session, waiting")
                     time.sleep(30)
                     continue
 
@@ -327,7 +327,7 @@ class GridBot:
                     net = self.client.net_position(self.symbol)
                     self.risk.check_position(net)
                 except FinamAPIError as e:
-                    log.warning("Не удалось обновить состояние счёта: %s", e)
+                    log.warning("Could not refresh account state: %s", e)
                     net = 0.0
 
                 work, trend = self.fetch_frames()
@@ -344,14 +344,14 @@ class GridBot:
 
                 if self.risk.near_session_close():
                     if self.active:
-                        log.info("Скоро клиринг — снимаю невыставленные уровни")
+                        log.info("Clearing soon - cancelling pending levels")
                         self.cancel_all_entries()
                     time.sleep(poll)
                     continue
 
                 if view.pause_grid:
                     if self.active:
-                        log.info("Пауза набора (%s) — снимаю входные заявки, TP оставляю",
+                        log.info("Entries paused (%s) - cancelling entry orders, keeping take-profits",
                                  "; ".join(view.reasons))
                         self.cancel_all_entries()
                     time.sleep(poll)
@@ -359,13 +359,13 @@ class GridBot:
 
                 if needs_recenter(self.plan, view.price, view.atr, self.cfg["grid"]):
                     if self.active:
-                        log.info("Цена ушла от центра — пересобираю сетку")
+                        log.info("Price moved away from centre - rebuilding the grid")
                         self.cancel_all_entries()
                     self.plan = build_grid(view, self.cfg["grid"], self.price_step)
                     if self.plan.levels:
                         self.place_plan(self.plan, net)
                     else:
-                        log.info("Индикаторы запретили обе стороны — сетка пустая")
+                        log.info("Indicators vetoed both sides - grid is empty")
 
                 self.save_state()
                 time.sleep(poll)
@@ -378,10 +378,10 @@ class GridBot:
                 self.shutdown("Ctrl+C")
                 return 0
             except FinamAPIError as e:
-                log.error("Ошибка API: %s", e)
+                log.error("API error: %s", e)
                 time.sleep(10)
             except Exception:
-                log.exception("Непредвиденная ошибка — пауза 15 с")
+                log.exception("Unexpected error - pausing 15s")
                 time.sleep(15)
 
         self.shutdown()
@@ -414,12 +414,12 @@ class TrendBot:
         self.last_bar = None
 
     def preflight(self) -> None:
-        log.info("Счёт: %s", self.client.resolve_account_id())
+        log.info("Account: %s", self.client.resolve_account_id())
         try:
             asset = self.client.get_asset(self.symbol)
-            log.info("Инструмент: %s (%s)", asset.get("name", self.symbol), self.symbol)
+            log.info("Instrument: %s (%s)", asset.get("name", self.symbol), self.symbol)
         except FinamAPIError as e:
-            raise SystemExit(f"Инструмент {self.symbol} недоступен: {e}")
+            raise SystemExit(f"Instrument {self.symbol} unavailable: {e}")
         try:
             p = self.client.asset_params(self.symbol)
             step = p.get("price_step") or p.get("min_step")
@@ -428,16 +428,16 @@ class TrendBot:
                 if v > 0:
                     self.price_step = v
                     self.pt_value = float(self.cfg["instrument"]["price_step_cost"]) / v
-                    log.info("Шаг цены из API: %s (пункт = %.0f руб)", v, self.pt_value)
+                    log.info("Price step from API: %s (1.0 move = %.0f per contract)", v, self.pt_value)
         except FinamAPIError as e:
-            log.warning("Параметры инструмента не получены: %s", e)
+            log.warning("Instrument params unavailable: %s", e)
 
         eq = None
         try:
             eq = self.client.equity()
         except FinamAPIError:
             pass
-        log.info("Эквити: %s", f"{eq:.2f}" if eq else "н/д")
+        log.info("Equity: %s", f"{eq:.2f}" if eq else "n/a")
         self.risk.update_equity(eq)
 
         pos = self.client.net_position(self.symbol)
@@ -446,13 +446,13 @@ class TrendBot:
             self.pos_qty = int(abs(pos))
             self.pos_entry = self.client.average_price(self.symbol) or 0.0
             self.extreme = self.pos_entry
-            log.warning("На старте позиция %+.0f по %.4f — подхватываю и ставлю трейлинг",
+            log.warning("Existing position %+.0f at %.4f - adopting it and arming the trailing stop",
                         pos, self.pos_entry)
-        log.info("Режим: %s | риск на сделку %s руб",
+        log.info("Mode: %s | risk per trade %s",
                  "LIVE" if self.live else "PAPER", self.tcfg["risk_per_trade_rub"])
 
     def closed_bars(self) -> Optional[pd.DataFrame]:
-        """История без последнего, ещё формирующегося бара."""
+        """History without the last, still-forming bar."""
         need = max(ind.warmup_bars(self.cfg["indicators"]),
                    int(self.tcfg["channel_period"])) + 60
         sec = TIMEFRAME_SECONDS.get(self.tf, 3600)
@@ -479,7 +479,7 @@ class TrendBot:
 
     def enter(self, sig: TrendSignal, atr: float) -> None:
         side = "buy" if sig.direction > 0 else "sell"
-        log.info("ВХОД %s %d контрактов, стоп %.4f (риск %.0f руб)",
+        log.info("ENTRY %s %d contracts, stop %.4f (risk %.0f)",
                  side.upper(), sig.qty, sig.stop,
                  abs(sig.price - sig.stop) * self.pt_value * sig.qty)
         if self.router.place_market(side, sig.qty, f"entry_{int(time.time())}"):
@@ -492,7 +492,7 @@ class TrendBot:
     def exit_position(self, why: str) -> None:
         if not self.pos_dir:
             return
-        log.info("ВЫХОД (%s): %+d контрактов", why, self.pos_dir * self.pos_qty)
+        log.info("EXIT (%s): %+d contracts", why, self.pos_dir * self.pos_qty)
         if self.stop_order_id:
             self.router.cancel(self.stop_order_id)
             self.stop_order_id = None
@@ -509,16 +509,16 @@ class TrendBot:
                            "stop_order_id": self.stop_order_id,
                            "risk": asdict(self.risk.state)}, f, ensure_ascii=False, indent=2)
         except OSError as e:
-            log.warning("Состояние не сохранено: %s", e)
+            log.warning("State not saved: %s", e)
 
     def shutdown(self, reason: str = "") -> None:
-        log.warning("Остановка: %s", reason or "по команде")
+        log.warning("Shutting down: %s", reason or "on request")
         if self.risk.halted and self.cfg["risk"].get("flatten_on_stop", True):
             self.exit_position("kill switch")
         elif self.pos_dir:
-            log.warning("Позиция %+d остаётся открытой, защитный стоп %s на бирже",
+            log.warning("Position %+d stays open, protective stop is %s on the exchange",
                         self.pos_dir * self.pos_qty,
-                        "выставлен" if self.stop_order_id else "НЕ ВЫСТАВЛЕН")
+                        "placed" if self.stop_order_id else "NOT PLACED")
         self.save_state()
 
     def run(self) -> int:
@@ -535,12 +535,12 @@ class TrendBot:
                     live_pos = self.client.net_position(self.symbol)
                     self.risk.check_position(live_pos)
                 except FinamAPIError as e:
-                    log.warning("Состояние счёта не обновлено: %s", e)
+                    log.warning("Account state not refreshed: %s", e)
                     live_pos = self.pos_dir * self.pos_qty
 
                 # стоп мог сработать на бирже — сверяемся с реальной позицией
                 if self.pos_dir and live_pos == 0:
-                    log.info("Позиция закрыта на бирже (сработал стоп)")
+                    log.info("Position closed on the exchange (stop triggered)")
                     self.pos_dir, self.pos_qty, self.stop_order_id = 0, 0, None
 
                 df = self.closed_bars()
@@ -562,7 +562,7 @@ class TrendBot:
                     better = (new_stop > self.pos_stop if self.pos_dir > 0
                               else new_stop < self.pos_stop)
                     if better:
-                        log.info("Трейлинг: %.4f -> %.4f (цена %.4f)",
+                        log.info("Trailing: %.4f -> %.4f (price %.4f)",
                                  self.pos_stop, new_stop, px)
                         self.pos_stop = new_stop
                         self.sync_stop()
@@ -577,7 +577,7 @@ class TrendBot:
                         if self.pos_dir == 0:
                             self.enter(sig, atr)
                         elif self.pos_dir != sig.direction and self.tcfg.get("allow_reverse", True):
-                            log.info("Встречный сигнал — переворот")
+                            log.info("Opposite signal - reversing")
                             self.exit_position("reverse")
                             self.enter(sig, atr)
 
@@ -592,10 +592,10 @@ class TrendBot:
                 self.shutdown("Ctrl+C")
                 return 0
             except FinamAPIError as e:
-                log.error("Ошибка API: %s", e)
+                log.error("API error: %s", e)
                 time.sleep(15)
             except Exception:
-                log.exception("Непредвиденная ошибка — пауза 20 с")
+                log.exception("Unexpected error - pausing 20s")
                 time.sleep(20)
 
         self.shutdown()
@@ -616,11 +616,11 @@ def setup_logging(cfg: dict) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Finam Grid Bot — USDRUBF")
     ap.add_argument("--config", default="config.yaml")
-    ap.add_argument("--live", action="store_true", help="отправлять реальные заявки")
+    ap.add_argument("--live", action="store_true", help="send real orders")
     ap.add_argument("--i-understand-the-risk", action="store_true",
-                    help="обязателен вместе с --live")
+                    help="required together with --live")
     ap.add_argument("--selftest", action="store_true",
-                    help="прогнать бэктест на синтетике и выйти")
+                    help="run a backtest on synthetic data and exit")
     args = ap.parse_args()
 
     with open(args.config, "r", encoding="utf-8") as f:
@@ -631,34 +631,34 @@ def main() -> int:
         if cfg.get("strategy", "grid") == "trend":
             from trend import run_trend_backtest, synthetic_trending
             from backtest import synthetic_bars
-            print("тренд на трендовом ряде :", run_trend_backtest(synthetic_trending(3000), cfg).summary())
-            print("тренд на блуждании      :", run_trend_backtest(synthetic_bars(3000, 78.0, 42), cfg).summary())
+            print("trend on trending series :", run_trend_backtest(synthetic_trending(3000), cfg).summary())
+            print("trend on random walk     :", run_trend_backtest(synthetic_bars(3000, 78.0, 42), cfg).summary())
         else:
             from backtest import synthetic_bars
             print(run_backtest(synthetic_bars(3000), cfg).summary())
         return 0
 
     if args.live and not args.i_understand_the_risk:
-        print("Флаг --live требует также --i-understand-the-risk.\n"
-              "Реальные заявки на срочном рынке могут привести к потере средств, "
-              "превышающей депозит. Сначала прогони paper-режим.")
+        print("The --live flag also requires --i-understand-the-risk.\n"
+              "Real orders on the derivatives market can lose more than your deposit. "
+              "Run paper mode first.")
         return 1
     live = bool(args.live)
     if live and not cfg.get("mode", {}).get("live", False):
-        print("В config.yaml стоит mode.live: false. Поставь true, если действительно "
-              "хочешь торговать реальными заявками.")
+        print("config.yaml has mode.live: false. Set it to true if you really "
+              "want to trade with real orders.")
         return 1
     if live:
         log.warning("=" * 60)
-        log.warning("LIVE-РЕЖИМ: бот будет отправлять реальные заявки на счёт")
-        log.warning("Лимиты: позиция %s, дневной убыток %s руб, просадка %s руб",
+        log.warning("LIVE MODE: the bot will send real orders to your account")
+        log.warning("Limits: position %s, daily loss %s, drawdown %s",
                     cfg["risk"]["max_position_contracts"],
                     cfg["risk"]["max_daily_loss_rub"],
                     cfg["risk"]["max_drawdown_rub"])
         log.warning("=" * 60)
 
     strategy = cfg.get("strategy", "grid")
-    log.info("Стратегия: %s", strategy)
+    log.info("Strategy: %s", strategy)
     bot = TrendBot(cfg, live) if strategy == "trend" else GridBot(cfg, live)
 
     def _sig(signum, frame):

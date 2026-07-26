@@ -22,7 +22,7 @@ import yaml
 
 
 def rub(x: float) -> str:
-    return f"{x:,.0f}".replace(",", " ")
+    return f"{x:,.0f}"
 
 
 def section(t: str) -> None:
@@ -51,19 +51,19 @@ def main() -> int:
     res = run(df, cfg)
     j = res.journal
 
-    print(f"Конфиг: {args.config} | стратегия: {cfg.get('strategy')}")
-    print(f"Данные: {len(df)} баров, {df.index[0]:%Y-%m-%d} .. {df.index[-1]:%Y-%m-%d}")
+    print(f"Config: {args.config} | strategy: {cfg.get('strategy')}")
+    print(f"Data: {len(df)} bars, {df.index[0]:%Y-%m-%d} .. {df.index[-1]:%Y-%m-%d}")
     print(f"\n{res.summary()}")
 
     if j is None or j.empty:
-        print("\nСделок нет — разбирать нечего.")
+        print("\nNo trades - nothing to analyse.")
         return 1
 
     j = j.copy()
     j["close_time"] = pd.to_datetime(j["close_time"])
 
     # ---------------------------------------------------------------
-    section("КОНЦЕНТРАЦИЯ ПРИБЫЛИ — главный тест на случайность")
+    section("PROFIT CONCENTRATION - the main test for luck")
     pnl = j["pnl"].sort_values(ascending=False)
     total = pnl.sum()
     for n in (1, 3, 5, 10):
@@ -71,49 +71,49 @@ def main() -> int:
             break
         top = pnl.head(n).sum()
         rest = total - top
-        print(f"  топ-{n:<2} сделок дают {rub(top):>10} руб; без них остаётся {rub(rest):>10} руб"
-              f"  ({'ПРИБЫЛЬ' if rest > 0 else 'УБЫТОК'})")
+        print(f"  top-{n:<2} trades give {rub(top):>10}; without them {rub(rest):>10} remains"
+              f"  ({'PROFIT' if rest > 0 else 'LOSS'})")
     top3_share = pnl.head(3).sum() / total if total else 0
-    print(f"\n  доля топ-3 в итоге: {top3_share * 100:.0f}%")
+    print(f"\n  share of top-3 in total: {top3_share * 100:.0f}%")
     if top3_share > 0.7:
-        print("  !! результат держится на трёх сделках. Это не стратегия, это везение —")
-        print("     на следующем отрезке этих трёх движений может не быть")
+        print("  !! the result rests on three trades. That is not a strategy, that is luck -")
+        print("     the next period may simply not contain those three moves")
     elif top3_share > 0.5:
-        print("  !! половина прибыли в трёх сделках. Для трендовых систем это норма,")
-        print("     но означает высокую зависимость от редких больших движений")
+        print("  !! half the profit is in three trades. Normal for trend systems,")
+        print("     but it means heavy dependence on rare large moves")
     else:
-        print("  прибыль распределена приемлемо")
+        print("  profit is reasonably distributed")
 
     # ---------------------------------------------------------------
-    section("РАСПРЕДЕЛЕНИЕ ПО ВРЕМЕНИ")
+    section("DISTRIBUTION OVER TIME")
     monthly = j.set_index("close_time")["pnl"].resample("ME").sum()
     pos = int((monthly > 0).sum())
-    print(f"  месяцев всего     : {len(monthly)}")
-    print(f"  прибыльных        : {pos} ({pos / len(monthly) * 100:.0f}%)")
-    print(f"  лучший / худший   : {rub(monthly.max())} / {rub(monthly.min())} руб")
+    print(f"  months total      : {len(monthly)}")
+    print(f"  profitable        : {pos} ({pos / len(monthly) * 100:.0f}%)")
+    print(f"  best / worst      : {rub(monthly.max())} / {rub(monthly.min())}")
     yearly = j.set_index("close_time")["pnl"].resample("YE").agg(["sum", "count"])
-    print("\n  по годам:")
+    print("\n  by year:")
     for ts, row in yearly.iterrows():
-        flag = "" if row["sum"] > 0 else "   <- убыточный год"
-        print(f"    {ts.year}: {rub(row['sum']):>10} руб, сделок {int(row['count']):>3}{flag}")
+        flag = "" if row["sum"] > 0 else "   <- losing year"
+        print(f"    {ts.year}: {rub(row['sum']):>10}, trades {int(row['count']):>3}{flag}")
     if (yearly["sum"] <= 0).any():
-        print("\n  !! есть убыточный год — стратегия не работает всегда, это нормально,")
-        print("     но просадка по времени может тянуться месяцами")
+        print("\n  !! there is a losing year - a strategy does not work always, that is normal,")
+        print("     but the drawdown can stretch for months")
 
     # ---------------------------------------------------------------
-    section("ЛОНГИ ПРОТИВ ШОРТОВ")
+    section("LONGS VERSUS SHORTS")
     for d, g in j.groupby("dir"):
         wr = (g["pnl"] > 0).mean() * 100
-        print(f"  {d:<6}: сделок {len(g):>3}, PnL {rub(g['pnl'].sum()):>10} руб, "
-              f"win {wr:.0f}%, средняя {rub(g['pnl'].mean()):>7} руб")
+        print(f"  {d:<6}: trades {len(g):>3}, PnL {rub(g['pnl'].sum()):>10}, "
+              f"win {wr:.0f}%, avg {rub(g['pnl'].mean()):>7}")
     by_dir = j.groupby("dir")["pnl"].sum()
     if len(by_dir) == 2 and (by_dir < 0).any():
         loser = by_dir.idxmin()
-        print(f"\n  !! сторона '{loser}' убыточна. Возможно, весь результат — это одно")
-        print("     направленное движение рынка, а не работающая логика")
+        print(f"\n  !! the '{loser}' side is unprofitable. The whole result may be one")
+        print("     directional market move rather than working logic")
 
     # ---------------------------------------------------------------
-    section("ПРОСАДКА ПО ВРЕМЕНИ")
+    section("DRAWDOWN IN TIME")
     eq = res.equity
     if len(eq):
         peak = eq.cummax()
@@ -128,35 +128,35 @@ def main() -> int:
                 start = None
         if start is not None and eq.index[-1] - start > longest:
             longest, worst_start = eq.index[-1] - start, start
-        print(f"  максимальная просадка : {rub(res.max_drawdown)} руб")
-        print(f"  самая долгая          : {longest.days} дней"
-              + (f", с {worst_start:%Y-%m-%d}" if worst_start is not None else ""))
+        print(f"  maximum drawdown  : {rub(res.max_drawdown)}")
+        print(f"  longest underwater: {longest.days} days"
+              + (f", from {worst_start:%Y-%m-%d}" if worst_start is not None else ""))
         if longest.days > 180:
-            print("  !! больше полугода под водой. Выдержать такое психологически тяжело —")
-            print("     оцени честно, не выключишь ли бота на середине")
+            print("  !! more than six months underwater. That is hard to sit through -")
+            print("     be honest about whether you would switch the bot off halfway")
 
-    print(f"\n  средняя длительность сделки: {j['bars_held'].median():.0f} баров")
-    print(f"  причины выхода: {dict(j['reason'].value_counts())}")
+    print(f"\n  median trade duration: {j['bars_held'].median():.0f} bars")
+    print(f"  exit reasons: {dict(j['reason'].value_counts())}")
 
     # ---------------------------------------------------------------
-    section("СТРЕСС-ТЕСТ: проскальзывание на гэпах")
+    section("STRESS TEST: slippage on gaps")
     base_slip = float(cfg["optimize"].get("slippage_points", 0.002))
-    print(f"  базовое проскальзывание в бэктесте: {base_slip} цены")
-    print("  Стопы в модели исполняются точно по цене. На гэпах — хуже.\n")
+    print(f"  base slippage in backtest: {base_slip} in price")
+    print("  Stops fill exactly at price in the model. On gaps they fill worse.\n")
     for mult in (1, 2, 3, 5):
         c2 = yaml.safe_load(open(args.config, encoding="utf-8"))
         c2["optimize"]["slippage_points"] = base_slip * mult
         r2 = run(df, c2)
-        verdict = "" if r2.net_pnl > 0 else "   <- в минус"
-        print(f"    x{mult}  ({base_slip * mult:.4f}): PnL {rub(r2.net_pnl):>10} руб, "
+        verdict = "" if r2.net_pnl > 0 else "   <- goes negative"
+        print(f"    x{mult}  ({base_slip * mult:.4f}): PnL {rub(r2.net_pnl):>10}, "
               f"PF {r2.profit_factor:.2f}{verdict}")
-    print("\n  Если стратегия ломается уже при x2-x3 — запаса прочности нет.")
+    print("\n  If the strategy breaks at x2-x3, there is no safety margin.")
 
 
     # ---------------------------------------------------------------
-    section("МОНТЕ-КАРЛО: насколько просадка была везением")
-    print("  Порядок сделок пересобирается случайно 2000 раз. Набор сделок тот же,")
-    print("  меняется только последовательность — то есть кучность убытков.\n")
+    section("MONTE CARLO: how much of the drawdown was luck")
+    print("  Trade order is reshuffled 2000 times. Same set of trades,")
+    print("  only the sequence changes - that is, how losses cluster.\n")
     rng = np.random.default_rng(0)
     pnls = j["pnl"].values
     dds, finals = [], []
@@ -166,51 +166,51 @@ def main() -> int:
         dds.append(float(np.max(np.maximum.accumulate(eqc) - eqc)))
         finals.append(float(eqc[-1]))
     dds = np.array(dds)
-    print(f"  фактическая просадка : {rub(res.max_drawdown)} руб")
-    print(f"  медиана по симуляциям: {rub(np.median(dds))} руб")
+    print(f"  actual drawdown      : {rub(res.max_drawdown)}")
+    print(f"  median across sims   : {rub(np.median(dds))}")
     for q in (50, 75, 90, 95, 99):
-        print(f"    {q}-й перцентиль : {rub(np.percentile(dds, q)):>10} руб")
+        print(f"    {q}th percentile : {rub(np.percentile(dds, q)):>10}")
     ratio = np.percentile(dds, 95) / max(res.max_drawdown, 1)
-    print(f"\n  95-й перцентиль в {ratio:.1f} раза больше фактической просадки")
+    print(f"\n  95th percentile is {ratio:.1f}x the actual drawdown")
     if ratio > 2:
-        print("  !! фактическая просадка оказалась удачной. Планируй капитал")
-        print(f"     под {rub(np.percentile(dds, 95))} руб, а не под {rub(res.max_drawdown)}")
+        print("  !! the observed drawdown was a lucky one. Size your capital")
+        print(f"     for {rub(np.percentile(dds, 95))}, not for {rub(res.max_drawdown)}")
     pct_bad = float((dds > res.max_drawdown * 1.5).mean()) * 100
-    print(f"  вероятность просадки в 1.5 раза хуже фактической: {pct_bad:.0f}%")
+    print(f"  probability of a drawdown 1.5x worse than observed: {pct_bad:.0f}%")
 
     # ---------------------------------------------------------------
-    section("БУТСТРЭП: разброс итогового результата")
+    section("BOOTSTRAP: spread of the final result")
     boot = []
     for _ in range(2000):
         seq = rng.choice(pnls, size=len(pnls), replace=True)
         boot.append(float(seq.sum()))
     boot = np.array(boot)
-    print("  Сделки берутся с возвращением — имитация 'другой такой же выборки'.\n")
+    print("  Trades resampled with replacement - simulating another sample like this one.\n")
     for q in (5, 25, 50, 75, 95):
-        print(f"    {q:>2}-й перцентиль : {rub(np.percentile(boot, q)):>10} руб")
+        print(f"    {q:>2}th percentile : {rub(np.percentile(boot, q)):>10}")
     p_loss = float((boot < 0).mean()) * 100
-    print(f"\n  вероятность убытка на такой же выборке: {p_loss:.1f}%")
+    print(f"\n  probability of a loss on a similar sample: {p_loss:.1f}%")
     if p_loss > 10:
-        print("  !! каждый десятый сценарий убыточен — край слабее, чем кажется")
+        print("  !! one in ten scenarios loses money - the edge is weaker than it looks")
 
     # ---------------------------------------------------------------
-    section("ИТОГ")
+    section("SUMMARY")
     checks = []
-    checks.append(("прибыль не в трёх сделках", top3_share <= 0.6))
-    checks.append(("нет убыточных лет", not (yearly["sum"] <= 0).any()))
-    checks.append(("обе стороны прибыльны", not (len(by_dir) == 2 and (by_dir < 0).any())))
-    checks.append(("сделок больше 50", res.trades > 50))
-    checks.append(("просадка по времени < 180 дней",
+    checks.append(("profit is not in three trades", top3_share <= 0.6))
+    checks.append(("no losing years", not (yearly["sum"] <= 0).any()))
+    checks.append(("both sides profitable", not (len(by_dir) == 2 and (by_dir < 0).any())))
+    checks.append(("more than 50 trades", res.trades > 50))
+    checks.append(("underwater period < 180 days",
                    len(eq) == 0 or longest.days <= 180))
-    checks.append(("просадка не была везением (95-й перцентиль < 2x факта)", ratio <= 2))
-    checks.append(("вероятность убытка на бутстрэпе < 10%", p_loss < 10))
+    checks.append(("drawdown was not luck (95th pct < 2x actual)", ratio <= 2))
+    checks.append(("bootstrap loss probability < 10%", p_loss < 10))
     for name, ok in checks:
         print(f"  [{'v' if ok else 'x'}] {name}")
     passed = sum(ok for _, ok in checks)
-    print(f"\n  пройдено {passed} из {len(checks)}")
+    print(f"\n  passed {passed} of {len(checks)}")
     if passed < len(checks):
-        print("  Проваленные пункты — не приговор, но каждый из них означает, что")
-        print("  реальный результат может сильно отличаться от бэктеста.")
+        print("  A failed check is not fatal, but each one means")
+        print("  the live result may differ a lot from the backtest.")
     return 0
 
 

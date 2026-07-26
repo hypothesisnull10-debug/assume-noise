@@ -44,7 +44,7 @@ SEARCH = {
 
 
 def rub(x: float) -> str:
-    return f"{x:,.0f}".replace(",", " ")
+    return f"{x:,.0f}"
 
 
 def section(t: str) -> None:
@@ -100,15 +100,15 @@ def main() -> int:
                       start + args.train, start + args.train + args.test))
         start += args.test
     if not folds:
-        print("Мало данных для walk-forward.")
+        print("Not enough data for walk-forward.")
         return 1
 
-    print(f"Баров: {len(df)} | окон: {len(folds)} | "
-          f"train {args.train} / test {args.test} | комбинаций {len(grid)}")
-    print(f"Всего прогонов: {len(folds) * len(grid) + len(folds)}")
+    print(f"Bars: {len(df)} | windows: {len(folds)} | "
+          f"train {args.train} / test {args.test} | combos {len(grid)}")
+    print(f"Total runs: {len(folds) * len(grid) + len(folds)}")
 
-    section("ОКНА")
-    print(f"  {'#':>2} {'период теста':<26} {'выбранные параметры':<52} "
+    section("WINDOWS")
+    print(f"  {'#':>2} {'test period':<26} {'chosen parameters':<52} "
           f"{'IS Calmar':>10} {'OOS PnL':>10} {'OOS Calmar':>11}")
     print("  " + "-" * 112)
 
@@ -123,7 +123,7 @@ def main() -> int:
                       for p, r in zip(grid, res)]
             best_s, best_p, best_r = max(scored, key=lambda x: x[0])
             if best_s <= -1e8:
-                print(f"  {k:>2} — на обучающем окне нет комбинаций с {args.min_trades}+ сделками")
+                print(f"  {k:>2} - no combination on the training window reached {args.min_trades}+ trades")
                 continue
 
             te = list(pool.map(_job, [(te_lo, te_hi, best_p)]))[0]
@@ -139,11 +139,11 @@ def main() -> int:
                 oos_journals.append(oos_j)
 
     if not oos_journals:
-        print("\nOOS-сделок не набралось.")
+        print("\nNot enough out-of-sample trades.")
         return 1
 
     # ------------------------------------------------------------------
-    section("СКЛЕЕННАЯ OUT-OF-SAMPLE КРИВАЯ")
+    section("STITCHED OUT-OF-SAMPLE CURVE")
     allj = pd.concat(oos_journals).sort_values("close_time")
     pnl = allj["pnl"].values
     eq = np.cumsum(pnl)
@@ -152,47 +152,47 @@ def main() -> int:
     wins = int((pnl > 0).sum())
     gp = float(pnl[pnl > 0].sum())
     gl = float(-pnl[pnl < 0].sum())
-    print(f"  сделок            : {len(pnl)}")
-    print(f"  PnL               : {rub(total)} руб")
-    print(f"  просадка          : {rub(dd)} руб")
+    print(f"  trades            : {len(pnl)}")
+    print(f"  PnL               : {rub(total)}")
+    print(f"  drawdown          : {rub(dd)}")
     print(f"  Calmar            : {total / dd if dd else 0:.2f}")
     print(f"  profit factor     : {gp / gl if gl else 0:.2f}")
     print(f"  win rate          : {wins / len(pnl) * 100:.1f}%")
 
-    section("ЭФФЕКТИВНОСТЬ ПОДБОРА (WFE)")
+    section("WALK-FORWARD EFFICIENCY (WFE)")
     med_is, med_oos = float(np.median(is_scores)), float(np.median(oos_scores))
     wfe = med_oos / med_is if med_is else 0
-    print(f"  медиана Calmar на обучении : {med_is:.2f}")
-    print(f"  медиана Calmar вне выборки : {med_oos:.2f}")
-    print(f"  WFE                        : {wfe:.2f}")
+    print(f"  median Calmar in-sample     : {med_is:.2f}")
+    print(f"  median Calmar out-of-sample : {med_oos:.2f}")
+    print(f"  WFE                         : {wfe:.2f}")
     print()
     if wfe >= 0.5:
-        print("  Подбор параметров переносится в будущее. Это хороший результат:")
-        print("  можно переоптимизировать раз в несколько месяцев и доверять этому.")
+        print("  Parameter selection transfers forward. This is a good result:")
+        print("  you can re-optimise every few months and trust the process.")
     elif wfe >= 0.3:
-        print("  Подбор частично работает. Ожидай вперёд примерно половину того,")
-        print("  что показывает бэктест.")
+        print("  Selection partly works. Expect roughly half of what")
+        print("  the backtest shows.")
     else:
-        print("  !! Подбор параметров НЕ переносится. Лучшее на прошлом куске не")
-        print("     работает на следующем — значит 'оптимум' это шум, а не свойство рынка.")
+        print("  !! Parameter selection does NOT transfer. What was best on the past")
+        print("     fails on the next window - the optimum is noise, not a market property.")
     neg = sum(1 for s in oos_scores if s <= 0)
-    print(f"\n  убыточных окон: {neg} из {len(oos_scores)}")
+    print(f"\n  losing windows: {neg} of {len(oos_scores)}")
 
-    section("СТАБИЛЬНОСТЬ ПАРАМЕТРОВ")
-    print("  Если на каждом окне выбирается разное — оптимума не существует.\n")
+    section("PARAMETER STABILITY")
+    print("  If every window picks something different, there is no optimum.\n")
     for key in SEARCH:
         c = Counter(str(p[key]) for p in chosen)
         top, cnt = c.most_common(1)[0]
         share = cnt / len(chosen) * 100
         line = ", ".join(f"{k}:{v}" for k, v in sorted(c.items()))
-        flag = "" if share >= 50 else "   <- скачет"
-        print(f"    {key:<20} {line:<40} чаще всего {top} ({share:.0f}%){flag}")
+        flag = "" if share >= 50 else "   <- unstable"
+        print(f"    {key:<20} {line:<40} most often {top} ({share:.0f}%){flag}")
 
-    section("ВЫВОД")
-    print(f"  Одиночный train/test в optimize.py дал Calmar 14.55 — но это одна граница")
-    print(f"  и с подглядыванием в тест. Честная оценка по {len(oos_scores)} независимым")
-    print(f"  окнам: Calmar {total / dd if dd else 0:.2f}, PnL {rub(total)} руб.")
-    print("  Ориентируйся на неё, а не на первую цифру.")
+    section("CONCLUSION")
+    print(f"  A single train/test split gives one boundary and lets the test set leak")
+    print(f"  into the choice. Honest estimate across {len(oos_scores)} independent")
+    print(f"  windows: Calmar {total / dd if dd else 0:.2f}, PnL {rub(total)}.")
+    print("  Trust that number, not the first one.")
     return 0
 
 

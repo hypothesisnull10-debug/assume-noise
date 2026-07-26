@@ -102,32 +102,32 @@ def evaluate_trend(df: pd.DataFrame, cfg: dict, tcfg: dict,
     sig = TrendSignal(price=float(row["close"]), atr=float(row.get("atr", np.nan)))
 
     if not np.isfinite(sig.atr) or sig.atr <= 0:
-        sig.reasons.append("ATR не готов")
+        sig.reasons.append("ATR not ready")
         return sig
     if not np.isfinite(row.get("dc_high", np.nan)) or not np.isfinite(row.get("dc_low", np.nan)):
-        sig.reasons.append("канал не готов")
+        sig.reasons.append("channel not ready")
         return sig
 
     up = sig.price > float(row["dc_high"])
     down = sig.price < float(row["dc_low"])
     if not (up or down):
-        sig.reasons.append("внутри канала")
+        sig.reasons.append("inside channel")
         return sig
     direction = 1 if up else -1
-    sig.reasons.append("пробой " + ("вверх" if up else "вниз"))
+    sig.reasons.append("breakout " + ("up" if up else "down"))
 
     # --- ADX: нужен именно тренд ---
     adx_min = float(tcfg.get("adx_min", 20))
     if tcfg.get("use_adx", True) and "adx" in df.columns and np.isfinite(row["adx"]):
         if float(row["adx"]) < adx_min:
-            sig.reasons.append(f"ADX {row['adx']:.0f} < {adx_min:.0f} — пила, пропуск")
+            sig.reasons.append(f"ADX {row['adx']:.0f} < {adx_min:.0f} - choppy, skip")
             return sig
         sig.reasons.append(f"ADX {row['adx']:.0f}")
 
     # --- MACD подтверждает сторону ---
     if tcfg.get("use_macd", True) and "macd_hist" in df.columns and np.isfinite(row["macd_hist"]):
         if np.sign(row["macd_hist"]) != direction:
-            sig.reasons.append("MACD против пробоя — пропуск")
+            sig.reasons.append("MACD against breakout - skip")
             return sig
         sig.reasons.append("MACD +")
 
@@ -137,7 +137,7 @@ def evaluate_trend(df: pd.DataFrame, cfg: dict, tcfg: dict,
         if np.isfinite(f) and np.isfinite(s):
             regime = 1 if f > s else -1
             if regime != direction:
-                sig.reasons.append("EMA-режим против — пропуск")
+                sig.reasons.append("EMA regime against - skip")
                 return sig
             sig.reasons.append("EMA +")
 
@@ -145,7 +145,7 @@ def evaluate_trend(df: pd.DataFrame, cfg: dict, tcfg: dict,
     if tcfg.get("use_efficiency", False) and "er" in df.columns and np.isfinite(row.get("er", np.nan)):
         er = float(row["er"])
         if er < float(tcfg.get("efficiency_min", 0.3)):
-            sig.reasons.append(f"ER {er:.2f} — движение рваное, пропуск")
+            sig.reasons.append(f"ER {er:.2f} - move is choppy, skip")
             return sig
         sig.reasons.append(f"ER {er:.2f}")
 
@@ -153,13 +153,13 @@ def evaluate_trend(df: pd.DataFrame, cfg: dict, tcfg: dict,
     if tcfg.get("use_choppiness", False) and "chop" in df.columns and np.isfinite(row.get("chop", np.nan)):
         ch = float(row["chop"])
         if ch > float(tcfg.get("choppiness_max", 55)):
-            sig.reasons.append(f"CHOP {ch:.0f} — боковик, пропуск")
+            sig.reasons.append(f"CHOP {ch:.0f} - range-bound, skip")
             return sig
 
     # --- Supertrend: направление должно совпадать ---
     if tcfg.get("use_supertrend", False) and "st_dir" in df.columns:
         if int(row["st_dir"]) != direction:
-            sig.reasons.append("Supertrend против — пропуск")
+            sig.reasons.append("Supertrend against - skip")
             return sig
         sig.reasons.append("ST +")
 
@@ -168,7 +168,7 @@ def evaluate_trend(df: pd.DataFrame, cfg: dict, tcfg: dict,
         r = float(row["rsi"])
         cap = float(tcfg.get("rsi_extreme", 85))
         if (direction > 0 and r > cap) or (direction < 0 and r < 100 - cap):
-            sig.reasons.append(f"RSI {r:.0f} — вход слишком поздно")
+            sig.reasons.append(f"RSI {r:.0f} - entry too late")
             return sig
 
     sig.direction = direction
@@ -184,7 +184,7 @@ def evaluate_trend(df: pd.DataFrame, cfg: dict, tcfg: dict,
     sig.qty = position_size(float(tcfg.get("risk_per_trade_rub", 2000)), sizing_dist,
                             pt_value, max_contracts)
     if sig.qty == 0:
-        sig.reasons.append("размер позиции вышел 0 — риск на сделку меньше одного контракта")
+        sig.reasons.append("position size came out 0 - risk per trade is below one contract")
         sig.direction = 0
     return sig
 

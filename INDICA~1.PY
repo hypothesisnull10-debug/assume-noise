@@ -252,7 +252,7 @@ def evaluate(df: pd.DataFrame, cfg: dict, trend_df: Optional[pd.DataFrame] = Non
 
     if not np.isfinite(view.atr) or view.atr <= 0:
         view.pause_grid = True
-        view.reasons.append("ATR не готов (мало истории)")
+        view.reasons.append("ATR not ready (not enough history)")
         return view
 
     # --- EMA ---
@@ -279,10 +279,10 @@ def evaluate(df: pd.DataFrame, cfg: dict, trend_df: Optional[pd.DataFrame] = Non
         r = float(row["rsi"])
         if r > float(rsi_cfg.get("overbought", 70)):
             view.allow_long = False
-            view.reasons.append(f"RSI {r:.0f} перекуплен -> лонги стоп")
+            view.reasons.append(f"RSI {r:.0f} overbought -> longs off")
         elif r < float(rsi_cfg.get("oversold", 30)):
             view.allow_short = False
-            view.reasons.append(f"RSI {r:.0f} перепродан -> шорты стоп")
+            view.reasons.append(f"RSI {r:.0f} oversold -> shorts off")
 
     # --- MACD ---
     if cfg.get("macd", {}).get("enabled") and "macd_hist" in df.columns:
@@ -296,7 +296,7 @@ def evaluate(df: pd.DataFrame, cfg: dict, trend_df: Optional[pd.DataFrame] = Non
         a = float(row["adx"])
         if a > float(adx_cfg.get("trend_threshold", 30)):
             view.pause_grid = True
-            view.reasons.append(f"ADX {a:.0f} - сильный тренд, набор паузим")
+            view.reasons.append(f"ADX {a:.0f} - strong trend, pausing entries")
             if {"plus_di", "minus_di"} <= set(df.columns):
                 if row["plus_di"] > row["minus_di"]:
                     view.allow_short = False
@@ -309,9 +309,9 @@ def evaluate(df: pd.DataFrame, cfg: dict, trend_df: Optional[pd.DataFrame] = Non
         if np.isfinite(up) and np.isfinite(lo):
             if view.price > up:
                 view.allow_long = False
-                view.reasons.append("цена выше BB - пробой вверх")
+                view.reasons.append("price above BB - upside breakout")
             elif view.price < lo:
                 view.allow_short = False
-                view.reasons.append("цена ниже BB - пробой вниз")
+                view.reasons.append("price below BB - downside breakout")
 
     return view

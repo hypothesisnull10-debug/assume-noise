@@ -38,7 +38,7 @@ def load_cfg(path: str) -> dict:
 
 def load_data(cfg: dict, args) -> pd.DataFrame:
     if args.synthetic:
-        log.warning("Синтетические данные — только для проверки кода, не для выбора параметров")
+        log.warning("Synthetic data - for code checks only, not for choosing parameters")
         if cfg.get("strategy", "grid") == "trend":
             return synthetic_trending(4000)
         return synthetic_bars(4000, start_price=80.0)
@@ -51,8 +51,8 @@ def load_data(cfg: dict, args) -> pd.DataFrame:
     opt = cfg["optimize"]
     df = client.history(cfg["instrument"]["symbol"], opt["timeframe"], int(opt["history_days"]))
     if df.empty:
-        raise SystemExit("История не получена — проверь символ и права токена")
-    log.info("Загружено %d свечей: %s .. %s", len(df), df.index[0], df.index[-1])
+        raise SystemExit("No history returned - check the symbol and token permissions")
+    log.info("Loaded %d bars: %s .. %s", len(df), df.index[0], df.index[-1])
     return df
 
 
@@ -100,13 +100,13 @@ def main() -> int:
     ratio = float(opt.get("train_ratio", 0.7))
     cut = int(len(df) * ratio)
     train, test = df.iloc[:cut], df.iloc[cut:]
-    log.info("train %d баров / test %d баров", len(train), len(test))
+    log.info("train %d bars / test %d bars", len(train), len(test))
 
     strategy = cfg.get("strategy", "grid")
     search = opt["search_trend"] if strategy == "trend" else opt["search"]
-    log.info("Стратегия: %s", strategy)
+    log.info("Strategy: %s", strategy)
     grid_combos = combos(search)
-    log.info("Комбинаций к перебору: %d", len(grid_combos))
+    log.info("Combinations to test: %d", len(grid_combos))
 
     objective = opt.get("objective", "calmar")
     scored: List[Tuple[float, dict, BacktestResult]] = []
@@ -122,17 +122,17 @@ def main() -> int:
         scored.append((score(r, objective), params, r))
 
     if not scored:
-        log.error("Ни одна комбинация не дала достаточного числа сделок. "
-                  "Уменьши шаг сетки или возьми больше истории.")
+        log.error("No combination produced enough trades. "
+                  "Reduce the grid step or use more history.")
         return 1
 
     scored.sort(key=lambda x: x[0], reverse=True)
 
-    print("\n=== TRAIN: топ комбинаций ===")
+    print("\n=== TRAIN: top combinations ===")
     for s, params, r in scored[: args.top]:
         print(f"{s:>7.2f}  {json.dumps(params, ensure_ascii=False):<95} {r.summary()}")
 
-    print("\n=== OUT-OF-SAMPLE (test) для топа ===")
+    print("\n=== OUT-OF-SAMPLE (test) for the top ===")
     oos: List[Tuple[float, dict, BacktestResult]] = []
     for s, params, _ in scored[: args.top]:
         rt = _run(test, cfg, params)
@@ -145,18 +145,18 @@ def main() -> int:
     best = max(oos, key=lambda x: min(train_map[json.dumps(x[1], sort_keys=True)], x[0]))
     best_score, best_params, best_res = best
 
-    print("\n=== ВЫБРАНО ===")
+    print("\n=== SELECTED ===")
     print(json.dumps(best_params, ensure_ascii=False, indent=2))
     print(best_res.summary())
 
     if best_res.net_pnl <= 0 or best_score <= 0:
-        print("\n!!! ВНИМАНИЕ: лучшая комбинация убыточна вне выборки.")
-        print("    Это значит, что на данном периоде сетка на этом инструменте не работает.")
-        print("    Запускать в live НЕ СТОИТ. Варианты: другой таймфрейм, шире шаг,")
-        print("    жёстче фильтр ADX, либо отказаться от сетки на этом рынке.")
+        print("\n!!! WARNING: the best combination loses money out of sample.")
+        print("    On this period the strategy does not work on this instrument.")
+        print("    Do NOT go live. Options: different timeframe, wider step,")
+        print("    stricter ADX filter, or drop this strategy on this market.")
     if best_res.trades and best_res.win_rate > 0.7 and best_res.net_pnl < 0:
-        print("    Типичная картина сетки: много мелких прибылей и редкие крупные убытки")
-        print("    по стопу. Высокий win rate здесь ничего не доказывает.")
+        print("    Typical grid signature: many small wins and rare large losses")
+        print("    on stops. A high win rate proves nothing here.")
 
     new_cfg = load_cfg(args.config)
     new_cfg["trend" if strategy == "trend" else "grid"].update(best_params)
@@ -171,8 +171,8 @@ def main() -> int:
     }
     with open(args.out, "w", encoding="utf-8") as f:
         yaml.safe_dump(new_cfg, f, allow_unicode=True, sort_keys=False)
-    print(f"\nЗаписано в {args.out}")
-    print("Проверь файл, затем запускай бота с --config " + args.out)
+    print(f"\nWritten to {args.out}")
+    print("Review the file, then run the bot with --config " + args.out)
     return 0
 
 
